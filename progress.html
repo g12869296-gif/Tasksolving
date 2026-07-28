@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>多任务进度追踪</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #f0f2f5; padding: 24px; }
+  .app { max-width: 680px; margin: 0 auto; }
+
+  h1 { font-size: 24px; color: #1a1a2e; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; }
+
+  .toolbar { margin-bottom: 20px; }
+  .btn { padding: 9px 20px; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background .2s; }
+  .btn-primary { background: #4f6ef7; color: white; }
+  .btn-primary:hover { background: #3b5de7; }
+  .btn-sm { padding: 6px 14px; font-size: 13px; }
+  .btn-add-task { background: #4f6ef7; color: white; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-add-task:hover { background: #3b5de7; }
+  .btn-del { background: none; border: none; color: #bbb; cursor: pointer; font-size: 18px; padding: 2px 6px; line-height: 1; }
+  .btn-del:hover { color: #e74c3c; }
+  .btn-edit { background: none; border: none; color: #bbb; cursor: pointer; font-size: 15px; padding: 2px 6px; line-height: 1; }
+  .btn-edit:hover { color: #4f6ef7; }
+  .btn-records-toggle { background: none; border: none; color: #888; cursor: pointer; font-size: 13px; padding: 2px 6px; }
+  .btn-records-toggle:hover { color: #4f6ef7; }
+
+  /* 任务卡片 */
+  .task-card { background: white; border-radius: 14px; padding: 20px 24px; margin-bottom: 16px; box-shadow: 0 1px 6px rgba(0,0,0,0.06); }
+  .task-header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .color-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
+  .task-name { font-size: 16px; font-weight: 600; color: #1a1a2e; flex: 1; }
+  .task-meta { font-size: 13px; color: #888; margin-bottom: 12px; }
+
+  .progress-bar-wrap { background: #eef0f4; border-radius: 10px; height: 22px; overflow: hidden; position: relative; }
+  .progress-bar-fill { height: 100%; width: 0%; border-radius: 10px; transition: width .4s ease; }
+  .progress-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: #333; }
+
+  .task-stats { display: flex; justify-content: space-between; margin-top: 6px; font-size: 13px; color: #888; }
+
+  .add-row { display: flex; gap: 8px; margin-top: 12px; }
+  .add-row input { flex: 1; padding: 8px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; outline: none; }
+  .add-row input:focus { border-color: #4f6ef7; }
+
+  .records-wrap { margin-top: 10px; }
+  .records-header { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; font-size: 13px; color: #888; }
+  .records-header:hover { color: #4f6ef7; }
+  .records-list { margin-top: 6px; }
+  .record-item { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #f3f3f3; font-size: 13px; color: #555; }
+  .record-item:last-child { border-bottom: none; }
+  .record-del { background: none; border: none; color: #ccc; cursor: pointer; font-size: 14px; padding: 0 4px; }
+  .record-del:hover { color: #e74c3c; }
+  .empty-records { color: #bbb; font-size: 13px; padding: 8px 0; }
+
+  /* 弹窗 */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.35); align-items: center; justify-content: center; z-index: 100; }
+  .modal-overlay.show { display: flex; }
+  .modal { background: white; border-radius: 16px; padding: 28px; width: 400px; max-width: 90vw; box-shadow: 0 8px 30px rgba(0,0,0,0.15); }
+  .modal h2 { font-size: 18px; color: #1a1a2e; margin-bottom: 20px; }
+  .form-group { margin-bottom: 14px; }
+  .form-group label { display: block; font-size: 13px; color: #666; margin-bottom: 4px; font-weight: 500; }
+  .form-group input { width: 100%; padding: 9px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; outline: none; }
+  .form-group input:focus { border-color: #4f6ef7; }
+  .form-row { display: flex; gap: 12px; }
+  .form-row .form-group { flex: 1; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+  .btn-cancel { background: #f0f0f0; color: #555; }
+  .btn-cancel:hover { background: #e4e4e4; }
+
+  .no-tasks { text-align: center; color: #bbb; font-size: 15px; padding: 60px 20px; background: white; border-radius: 14px; }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <h1>📋 多任务进度追踪</h1>
+
+  <div class="toolbar">
+    <button class="btn btn-add-task" id="addTaskBtn">＋ 新建任务</button>
+  </div>
+
+  <div id="taskContainer"></div>
+
+  <!-- 新建/编辑任务弹窗 -->
+  <div class="modal-overlay" id="modal">
+    <div class="modal">
+      <h2 id="modalTitle">新建任务</h2>
+      <div class="form-group">
+        <label for="mName">任务名称</label>
+        <input type="text" id="mName" placeholder="例如：听写英语播客">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="mTotal">总目标</label>
+          <input type="number" id="mTotal" placeholder="200" min="1">
+        </div>
+        <div class="form-group">
+          <label for="mUnit">单位</label>
+          <input type="text" id="mUnit" placeholder="分钟" value="分钟">
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="mColor">进度条颜色</label>
+        <input type="color" id="mColor" value="#4f6ef7">
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-cancel" id="modalCancel">取消</button>
+        <button class="btn btn-primary" id="modalConfirm">确定</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ----- 状态 -----
+  let tasks = [];
+  let editingId = null;
+
+  const LS_KEY = 'multitask_progress_data';
+
+  // ----- DOM -----
+  const $ = id => document.getElementById(id);
+  const taskContainer = $('taskContainer');
+  const addTaskBtn = $('addTaskBtn');
+  const modal = $('modal');
+  const modalTitle = $('modalTitle');
+  const mName = $('mName');
+  const mTotal = $('mTotal');
+  const mUnit = $('mUnit');
+  const mColor = $('mColor');
+  const modalConfirm = $('modalConfirm');
+  const modalCancel = $('modalCancel');
+
+  // ----- 存储 -----
+  function save() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(tasks)); } catch {}
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (raw) {
+        const data = JSON.parse(raw);
+        if (Array.isArray(data)) { tasks = data; return true; }
+      }
+    } catch {}
+    return false;
+  }
+
+  // ----- 工具 -----
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function completedOf(records) {
+    return records.reduce((s, r) => s + Number(r.amount), 0);
+  }
+
+  // ----- 渲染 -----
+  function render() {
+    if (tasks.length === 0) {
+      taskContainer.innerHTML = '<div class="no-tasks">还没有任务，点击上方按钮新建吧</div>';
+      return;
+    }
+
+    let html = '';
+    tasks.forEach(t => {
+      const completed = completedOf(t.records);
+      const pct = t.total > 0 ? Math.min(100, (completed / t.total) * 100) : 0;
+      const remaining = Math.max(0, t.total - completed);
+      const recordsHtml = t.records.length === 0
+        ? '<div class="empty-records">暂无记录</div>'
+        : t.records.map((r, i) => {
+            const time = new Date(r.timestamp).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+            return `<div class="record-item" data-task="${t.id}" data-idx="${i}"><span>+${r.amount} ${t.unit}（${time}）</span><button class="record-del">✕</button></div>`;
+          }).join('');
+
+      html += `
+        <div class="task-card" data-task-id="${t.id}">
+          <div class="task-header">
+            <span class="color-dot" style="background:${t.color}"></span>
+            <span class="task-name">${escHtml(t.name)}</span>
+            <button class="btn-edit" data-action="edit-task" title="编辑">✎</button>
+            <button class="btn-del" data-action="delete-task" title="删除">✕</button>
+          </div>
+          <div class="task-meta">目标：${t.total} ${t.unit}</div>
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" style="width:${pct}%;background:${t.color}"></div>
+            <div class="progress-text">${completed} / ${t.total} (${Math.round(pct)}%)</div>
+          </div>
+          <div class="task-stats">
+            <span>已完成：${completed} ${t.unit}</span>
+            <span>剩余：${remaining} ${t.unit}</span>
+          </div>
+          <div class="add-row">
+            <input type="number" class="add-input" placeholder="本次完成量" min="0.1" step="0.1">
+            <button class="btn btn-primary btn-sm" data-action="add-progress">记录</button>
+          </div>
+          <div class="records-wrap">
+            <div class="records-header" data-action="toggle-records">
+              <span>📝 记录（${t.records.length}）</span>
+              <span class="btn-records-toggle">展开</span>
+            </div>
+            <div class="records-list" style="display:none">${recordsHtml}</div>
+          </div>
+        </div>`;
+    });
+    taskContainer.innerHTML = html;
+
+    // 事件绑定
+    taskContainer.querySelectorAll('.task-card').forEach(card => {
+      const tid = card.dataset.taskId;
+      const task = tasks.find(t => t.id === tid);
+      if (!task) return;
+
+      // 编辑任务
+      card.querySelector('[data-action="edit-task"]').addEventListener('click', e => {
+        e.stopPropagation();
+        openModal(task);
+      });
+
+      // 删除任务
+      card.querySelector('[data-action="delete-task"]').addEventListener('click', e => {
+        e.stopPropagation();
+        deleteTask(tid);
+      });
+
+      // 添加进度
+      const addInput = card.querySelector('.add-input');
+      const addBtn = card.querySelector('[data-action="add-progress"]');
+      addBtn.addEventListener('click', () => addProgress(tid, addInput));
+      addInput.addEventListener('keydown', e => { if (e.key === 'Enter') addBtn.click(); });
+
+      // 折叠记录
+      const toggleBtn = card.querySelector('[data-action="toggle-records"]');
+      const recordsList = card.querySelector('.records-list');
+      toggleBtn.addEventListener('click', () => {
+        const hidden = recordsList.style.display === 'none';
+        recordsList.style.display = hidden ? 'block' : 'none';
+        toggleBtn.querySelector('.btn-records-toggle').textContent = hidden ? '收起' : '展开';
+      });
+
+      // 删除记录
+      card.querySelectorAll('.record-del').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const item = btn.closest('.record-item');
+          deleteRecord(tid, Number(item.dataset.idx));
+        });
+      });
+    });
+  }
+
+  function escHtml(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  // ----- 操作 -----
+  function addProgress(tid, inputEl) {
+    const task = tasks.find(t => t.id === tid);
+    if (!task) return;
+    const amount = parseFloat(inputEl.value);
+    if (!amount || amount <= 0) { alert('请输入有效的完成量'); return; }
+    const completed = completedOf(task.records);
+    if (completed + amount > task.total) {
+      alert('本次完成量超过剩余目标，请检查输入');
+      return;
+    }
+    task.records.push({ amount, timestamp: Date.now() });
+    inputEl.value = '';
+    save();
+    render();
+  }
+
+  function deleteRecord(tid, idx) {
+    const task = tasks.find(t => t.id === tid);
+    if (!task || !task.records[idx]) return;
+    task.records.splice(idx, 1);
+    save();
+    render();
+  }
+
+  function deleteTask(tid) {
+    if (!confirm('确定要删除这个任务吗？所有进度将丢失。')) return;
+    tasks = tasks.filter(t => t.id !== tid);
+    save();
+    render();
+  }
+
+  // ----- 弹窗 -----
+  function openModal(editTask) {
+    if (editTask) {
+      modalTitle.textContent = '编辑任务';
+      editingId = editTask.id;
+      mName.value = editTask.name;
+      mTotal.value = editTask.total;
+      mUnit.value = editTask.unit;
+      mColor.value = editTask.color;
+    } else {
+      modalTitle.textContent = '新建任务';
+      editingId = null;
+      mName.value = '';
+      mTotal.value = '';
+      mUnit.value = '分钟';
+      mColor.value = '#4f6ef7';
+    }
+    modal.classList.add('show');
+    setTimeout(() => mName.focus(), 100);
+  }
+
+  function closeModal() { modal.classList.remove('show'); editingId = null; }
+
+  function confirmModal() {
+    const name = mName.value.trim();
+    const total = parseFloat(mTotal.value);
+    const unit = mUnit.value.trim() || '单位';
+    const color = mColor.value || '#4f6ef7';
+
+    if (!name) { alert('请输入任务名称'); return; }
+    if (!total || total <= 0) { alert('请输入有效的总目标数'); return; }
+
+    if (editingId) {
+      const task = tasks.find(t => t.id === editingId);
+      if (task) {
+        const currentCompleted = completedOf(task.records);
+        if (total < currentCompleted) {
+          alert(`总目标不能小于已完成的 ${currentCompleted}${unit}，请调整目标或删除部分记录`);
+          return;
+        }
+        task.name = name;
+        task.total = total;
+        task.unit = unit;
+        task.color = color;
+      }
+    } else {
+      tasks.push({ id: uid(), name, total, unit, color, records: [] });
+    }
+    closeModal();
+    save();
+    render();
+  }
+
+  addTaskBtn.addEventListener('click', () => openModal(null));
+  modalConfirm.addEventListener('click', confirmModal);
+  modalCancel.addEventListener('click', closeModal);
+  modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+  mName.addEventListener('keydown', e => { if (e.key === 'Enter') mTotal.focus(); });
+  mTotal.addEventListener('keydown', e => { if (e.key === 'Enter') modalConfirm.click(); });
+
+  // ----- 初始化 -----
+  load();
+  render();
+</script>
+</body>
+</html>
