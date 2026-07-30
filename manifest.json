@@ -1,0 +1,17 @@
+{
+  "name": "多任务进度追踪",
+  "short_name": "进度追踪",
+  "description": "追踪多个任务的完成进度",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#f0f2f5",
+  "theme_color": "#4f6ef7",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
